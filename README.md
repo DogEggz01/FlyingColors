@@ -1,5 +1,5 @@
 # FlyingColors
-Raise flag on from your shroud, mast or on flagstaff!
+Raise flag on your shroud, mast or on flagstaff!
 ## Flags 
 <img width="2560" height="1600" alt="2007A5~1" src="https://github.com/user-attachments/assets/0944c222-5dc4-4128-806e-7f9dbf9d3e79" />
 
