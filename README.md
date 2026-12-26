@@ -1,6 +1,6 @@
 # FlyingColors
-Raise flag on from your shorud or through added flagstaff!
-## Flags
+Raise flag on from your shroud, mast or on flagstaff!
+## Flags 
 <img width="2560" height="1600" alt="2007A5~1" src="https://github.com/user-attachments/assets/0944c222-5dc4-4128-806e-7f9dbf9d3e79" />
 
 <img width="2560" height="1600" alt="200DA7~1" src="https://github.com/user-attachments/assets/d0789592-666a-4374-baaf-e01f4006f29a" />
