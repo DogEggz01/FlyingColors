@@ -15,7 +15,8 @@ Raise flag on your shroud, mast or on flagstaff!
   - Gif support maximum 50fps and 10 sec length, so it don't drag the performance too much.
 ## Raising the flag
 - While holding the flag pack. Press R on shroud, mast or flagstaff to attach the flag on it.
-- A rope will spawn with the flag. You can press F on the rope to grab it, press W/S to raise/lower the flag
+- A rope will spawn with the flag. You can press F on the rope to grab it, press W/S to raise/lower the flag. Hold shift while raising/lower the flag double the speed.
+  - The speed of the raising/lowering flag can be changed in configurator
 - Aiming at flag and press Q/E could change the size of the flag.
 - To take down the flag, lower the flag to lowest, aim at it and press F
 - You can put multiple flag on the same mast/shroud. They share same rope, so you need to space the flag out yourself
