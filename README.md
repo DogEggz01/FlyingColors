@@ -1,0 +1,28 @@
+# FlyingColors
+Raise flag on from your shorud or through added flagstaff!
+## Flags
+<img width="2560" height="1600" alt="2007A5~1" src="https://github.com/user-attachments/assets/0944c222-5dc4-4128-806e-7f9dbf9d3e79" />
+
+<img width="2560" height="1600" alt="200DA7~1" src="https://github.com/user-attachments/assets/d0789592-666a-4374-baaf-e01f4006f29a" />
+
+
+- Flag Vendor is added in 3 main cities. Each sold their own region's flag and flagstaff
+- Aestrin get European historical flags, Al'ankh get Middle east/Berber/Persian flag, Emerald get East Asian/South East Asain/Company flags
+- Press R on the flag pack to open flag selection menu, you can swap out the flag anytime you like.
+- You can also use your own custom flag. Support .PNG, .JPG. .JPEG. GIF
+  - Best size is 768x512
+  - If you want non-square flag (like Nepal flag), use PNG and leave the part you don't want to show blank
+  - Gif support maximum 50fps and 10 sec length, so it don't drag the performance too much.
+## Raising the flag
+- While holding the flag pack. Press R on shroud, mast or flagstaff to attach the flag on it.
+- A rope will spawn with the flag. You can press F on the rope to grab it, press W/S to raise/lower the flag
+- Aiming at flag and press Q/E could change the size of the flag.
+- To take down the flag, lower the flag to lowest, aim at it and press F
+- You can put multiple flag on the same mast/shroud. They share same rope, so you need to space the flag out yourself
+## Flagstaff
+- Each region got their own flagstaff.
+- You can change the flagstaff length by pressing Q/E, changing it's diameter by pressing O/L
+- Scrolling will change how it tilt, Holding Q while scrolling will tilt it at other direction
+- You can attach flagstaff like hook to the surface, then you can attach flag on the flagstaff.
+- When you pick up the staff, the flag will stay with it.
+- Emerald flagstaff comes with a lantern, it needs candle to stay lit.
