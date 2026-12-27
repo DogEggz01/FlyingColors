@@ -9,9 +9,9 @@ Raise flag on your shroud, mast or on flagstaff!
 - Flag Vendor is added in 3 main cities. Each sold their own region's flag and flagstaff. All flag comes with the mod is historical flag.
 - Aestrin get European flags, Al'ankh get Middle east/Berber/Persian flag, Emerald get East Asian/South East Asain/Company flags
 - Press R on the flag pack to open flag selection menu, you can swap out the flag anytime you like.
-- You can also use your own custom flag. Support .PNG, .JPG. .JPEG. GIF
+- You can also use your own custom flag. Support .PNG, .JPG. .JPEG. GIF. It will show on the last page of flag selection menu.
   - Best size is 768x512
-  - If you want non-square flag (like Nepal flag), use PNG and leave the part you don't want to show blank
+  - If you want non-square flag (like Nepal flag), use PNG and leave out the part you don't want to show blank
   - Gif support maximum 50fps, and maximum 768x512 resolution, for performance reason. Long gif might hit the performance harder, use as your own risk.
 ## Raising the flag
 - While holding the flag pack. Press R on shroud, mast or flagstaff to attach the flag on it.
