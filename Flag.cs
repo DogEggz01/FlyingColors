@@ -1493,6 +1493,7 @@ namespace FlyingColors
         private Action refill;
         private MouseButtonPointer cursor;
         private GoPointer hand;
+        private GoPointer noHand;
         private int region;
         private List<Flag> flags;
         private List<Flag> own;
@@ -1571,7 +1572,7 @@ namespace FlyingColors
         {
             cursor = MouseButtonPointer.instance;
             hand = cursor.linkedPointer;
-            cursor.linkedPointer = null;
+            cursor.linkedPointer = noHand;
             Hands.PointedAt(Hands.Pointer) = null;
             MouseLook.ToggleMouseLookAndCursor(false);
         }
@@ -1716,6 +1717,10 @@ namespace FlyingColors
             hold.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             hold.transform.localScale = Vector3.one * Share;
             var made = hold.AddComponent<FlagPage>();
+            var idle = new GameObject("no hand");
+            idle.SetActive(false);
+            idle.transform.SetParent(hold.transform, false);
+            made.noHand = idle.AddComponent<GoPointer>();
 
             var sheet = Copy(panel.Find("info/bg"), hold.transform);
             while (sheet.childCount > 0)

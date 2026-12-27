@@ -20,7 +20,7 @@ namespace FlyingColors
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "DogEggz.FlyingColors";
-        public const string Version = "1.0.0";
+        public const string Version = "1.0.1";
 
         internal static ManualLogSource Log;
         internal static string Folder;
