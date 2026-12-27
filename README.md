@@ -12,7 +12,7 @@ Raise flag on your shroud, mast or on flagstaff!
 - You can also use your own custom flag. Support .PNG, .JPG. .JPEG. GIF
   - Best size is 768x512
   - If you want non-square flag (like Nepal flag), use PNG and leave the part you don't want to show blank
-  - Gif support maximum 50fps and 10 sec length, so it don't drag the performance too much.
+  - Gif support maximum 50fps, and maximum 768x512 resolution, for performance reason. Long gif might hit the performance harder, use as your own risk.
 ## Raising the flag
 - While holding the flag pack. Press R on shroud, mast or flagstaff to attach the flag on it.
 - A rope will spawn with the flag. You can press F on the rope to grab it, press W/S to raise/lower the flag. Hold shift while raising/lower the flag double the speed.
@@ -21,6 +21,10 @@ Raise flag on your shroud, mast or on flagstaff!
 - To take down the flag, lower the flag to lowest, aim at it and press F
 - You can put multiple flag on the same mast/shroud. They share same rope, so you need to space the flag out yourself
 ## Flagstaff
+<img width="2560" height="1600" alt="202612~1" src="https://github.com/user-attachments/assets/96d37ca8-fb52-42ec-b85c-f4ca9eb5f744" />
+
+<img width="2560" height="1600" alt="20D2DD~1" src="https://github.com/user-attachments/assets/f30a465e-301d-4d62-af22-d670501298d8" />
+
 - Each region got their own flagstaff.
 - You can change the flagstaff length by pressing Q/E, changing it's diameter by pressing O/L
 - Scrolling will change how it tilt, Holding Q while scrolling will tilt it at other direction
