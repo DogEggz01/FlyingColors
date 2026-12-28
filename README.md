@@ -1,5 +1,5 @@
 # FlyingColors
-Raise flag on your shroud, mast or on flagstaff!
+Raise flag on your stays, shroud, mast or on flagstaff!
 ## Flags 
 <img width="2560" height="1600" alt="2007A5~1" src="https://github.com/user-attachments/assets/0944c222-5dc4-4128-806e-7f9dbf9d3e79" />
 
@@ -14,7 +14,7 @@ Raise flag on your shroud, mast or on flagstaff!
   - If you want non-square flag (like Nepal flag), use PNG and leave out the part you don't want to show blank
   - Gif support maximum 50fps, and maximum 768x512 resolution, for performance reason. Long gif might hit the performance harder, use as your own risk.
 ## Raising the flag
-- While holding the flag pack. Press R on shroud, mast or flagstaff to attach the flag on it.
+- While holding the flag pack. Press R on stays, shroud, mast or flagstaff to attach the flag on it.
 - A rope will spawn with the flag. You can press F on the rope to grab it, press W/S to raise/lower the flag. Hold shift while raising/lower the flag double the speed.
   - The speed of the raising/lowering flag can be changed in configurator
 - Aiming at flag and press Q/E could change the size of the flag.
