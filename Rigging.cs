@@ -17,8 +17,31 @@ namespace FlyingColors
         internal Vector3[] Way;
         internal float Length;
         internal float Radius;
+        internal float Rank;
 
         internal Vector3 Low => Way[0];
+        internal Vector3 High => Way[Way.Length - 1];
+
+        private Vector3 least;
+        private Vector3 most;
+
+        internal void Reach(float far)
+        {
+            least = most = Way[0];
+            for (int i = 1; i < Way.Length; i++)
+            {
+                least = Vector3.Min(least, Way[i]);
+                most = Vector3.Max(most, Way[i]);
+            }
+            far += Radius;
+            least -= new Vector3(far, far, far);
+            most += new Vector3(far, far, far);
+        }
+
+        internal bool Reaches(Vector3 place)
+        {
+            return place.x > least.x && place.x < most.x && place.y > least.y && place.y < most.y && place.z > least.z && place.z < most.z;
+        }
     }
 
     internal static class Course
@@ -44,6 +67,18 @@ namespace FlyingColors
                 }
                 along -= piece;
             }
+        }
+
+        internal static float Off(Vector3[] way, Vector3 place)
+        {
+            float least = float.MaxValue;
+            for (int i = 1; i < way.Length; i++)
+            {
+                Vector3 piece = way[i] - way[i - 1];
+                float along = Mathf.Clamp01(Vector3.Dot(place - way[i - 1], piece) / piece.sqrMagnitude);
+                least = Mathf.Min(least, (way[i - 1] + piece * along - place).magnitude);
+            }
+            return least;
         }
 
         internal static Vector3[] Cut(Vector3[] way, float from, float to)
@@ -76,6 +111,14 @@ namespace FlyingColors
         private const float MostGap = 1f;
         private const float LeastMore = 0.5f;
         private const float LeastPiece = 0.1f;
+        private const float LeastSeen = 2f;
+        private const float LeastOut = 1f;
+        private const float Same = 0.3f;
+        private const float Slight = 0.1f;
+        private const float Rising = 0.5f;
+        private const string Joiner = "SwanRigMerge";
+        private const string Fixed = "deck_";
+        private const string Fittings = "~ns";
 
         private static readonly string[] Signs = { "shroud", "ratline", "static" };
         private static readonly List<RigLine> lines = new List<RigLine>();
@@ -114,7 +157,7 @@ namespace FlyingColors
         {
             float far;
             float miss = Mathf.Max(0f, Distance(from, look, line, out far) - line.Radius);
-            float score = miss + far * 0.05f;
+            float score = miss + far * 0.05f + line.Rank;
             if (miss > Beside || score >= least)
             {
                 return false;
@@ -143,7 +186,7 @@ namespace FlyingColors
             RigLine best = null;
             for (int i = 0; i < lines.Count; i++)
             {
-                if (lines[i].Part && lines[i].Part.activeInHierarchy && Nearer(from, look, lines[i], ref least))
+                if (lines[i].Reaches(from) && lines[i].Part && lines[i].Part.activeInHierarchy && Nearer(from, look, lines[i], ref least))
                 {
                     best = lines[i];
                 }
@@ -206,43 +249,132 @@ namespace FlyingColors
                 return;
             }
             Dictionary<Transform, string> parts = null;
+            var joined = JoinedUnder(Model);
             foreach (var drawn in Model.GetComponentsInChildren<Renderer>())
             {
-                var filter = drawn.enabled ? drawn.GetComponent<MeshFilter>() : null;
+                var filter = drawn.GetComponent<MeshFilter>();
                 var mesh = filter ? filter.sharedMesh : null;
-                if (!mesh)
+                bool piece = joined && drawn.transform.IsChildOf(joined);
+                if (!mesh || !(piece ? mesh.isReadable : drawn.enabled))
                 {
                     continue;
                 }
                 var way = ToModel(drawn.transform);
-                var mast = MastOf(drawn, mesh);
+                var mast = piece ? null : MastOf(drawn, mesh);
                 if (mast)
                 {
                     AddMast(mast, mesh.bounds, way);
                     continue;
                 }
-                var box = InModel(mesh.bounds, way);
-                if (!Shaped(box) || drawn.GetComponent<GPButtonRatlines>() || drawn.GetComponent<Hoist>() || UnderSail(drawn.transform))
+                bool rope = RopeOf(drawn);
+                if (piece ? !rope || !drawn.name.StartsWith(Fixed) || drawn.name.EndsWith(Fittings) : !rope && !Named(drawn.transform, ref parts, owned))
                 {
                     continue;
                 }
-                if (!RopeOf(drawn) && !Named(drawn.transform, ref parts, owned))
+                if (drawn.GetComponent<GPButtonRatlines>() || drawn.GetComponent<Hoist>() || UnderSail(drawn.transform))
                 {
                     continue;
                 }
                 List<Rope> ropes;
                 if (!scans.TryGetValue(drawn, out ropes))
                 {
-                    scans[drawn] = ropes = RopeScan.Read(mesh, way, box);
+                    scans[drawn] = ropes = Ropes(drawn, mesh, way);
                 }
                 foreach (var found in ropes)
                 {
-                    Add(drawn.gameObject, false, found.Radius, found.Way.ToArray());
+                    AddRope(drawn.gameObject, found, rope);
+                }
+            }
+            foreach (var mast in Model.GetComponentsInChildren<Mast>())
+            {
+                if (!mast.onlyStaysails && !mast.GetComponent<MeshFilter>())
+                {
+                    AddBareMast(mast);
                 }
             }
             while (Stack())
             {
             }
+            Uncover();
+            foreach (var line in lines)
+            {
+                line.Reach(Reach + Beside);
+            }
+        }
+
+        private static void Uncover()
+        {
+            for (int i = poles.Count - 1; i >= 0; i--)
+            {
+                var pole = poles[i];
+                if (!pole.Part.GetComponent<MeshFilter>() && poles.Exists(other => other.Length > pole.Length && Course.Off(other.Way, pole.Low) < MostAside && Course.Off(other.Way, pole.High) < MostAside))
+                {
+                    lines.Remove(pole);
+                    poles.RemoveAt(i);
+                }
+            }
+        }
+
+        private static Transform JoinedUnder(Transform model)
+        {
+            foreach (Transform child in model)
+            {
+                if (child.GetComponent(Joiner))
+                {
+                    return child;
+                }
+            }
+            return null;
+        }
+
+        private static List<Rope> Ropes(Renderer drawn, Mesh mesh, Matrix4x4 way)
+        {
+            var ropes = mesh.isReadable ? Strands.Read(mesh, drawn.sharedMaterials, way) : new List<Rope>();
+            var box = InModel(mesh.bounds, way);
+            if (ropes.Count == 0 && box.size.y >= LeastSeen && Mathf.Abs(box.center.z) + box.extents.z >= LeastOut)
+            {
+                ropes = RopeScan.Read(mesh, way, box);
+            }
+            return ropes;
+        }
+
+        private static Transform HullOf(Transform model)
+        {
+            var hull = model;
+            while (hull.parent && !hull.GetComponent<BoatRefs>())
+            {
+                hull = hull.parent;
+            }
+            return hull;
+        }
+
+        internal static Vector3 PortOf(Transform model)
+        {
+            Vector3 bow = model.InverseTransformDirection(HullOf(model).forward);
+            return Mathf.Abs(bow.x) >= Mathf.Abs(bow.z) ? Vector3.forward * Mathf.Sign(bow.x) : Vector3.left * Mathf.Sign(bow.z);
+        }
+
+        internal static Transform WalkOf(Transform model, out Matrix4x4 way)
+        {
+            way = Matrix4x4.identity;
+            var hull = HullOf(model);
+            var embark = model.GetComponentInChildren<BoatEmbarkCollider>(true);
+            if (!embark)
+            {
+                embark = hull.GetComponentInChildren<BoatEmbarkCollider>(true);
+            }
+            if (!embark)
+            {
+                return null;
+            }
+            if (model.IsChildOf(embark.transform.parent))
+            {
+                for (var part = model; part != embark.transform.parent; part = part.parent)
+                {
+                    way = Matrix4x4.TRS(part.localPosition, part.localRotation, part.localScale) * way;
+                }
+            }
+            return embark.walkCollider;
         }
 
         private static bool Stack()
@@ -343,11 +475,6 @@ namespace FlyingColors
                 Mathf.Abs(x.z) + Mathf.Abs(y.z) + Mathf.Abs(z.z)));
         }
 
-        private static bool Shaped(Bounds box)
-        {
-            return box.size.y >= 4f && box.size.x < box.size.y * 0.8f && Mathf.Abs(box.center.z) + box.extents.z >= 1f && box.min.y > -1.5f && box.min.y < 12f;
-        }
-
         private static bool UnderSail(Transform part)
         {
             for (; part && part != Model; part = part.parent)
@@ -364,12 +491,17 @@ namespace FlyingColors
         {
             foreach (var material in drawn.sharedMaterials)
             {
-                if (material && material.name.IndexOf("rope", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (IsRope(material))
                 {
                     return material;
                 }
             }
             return null;
+        }
+
+        internal static bool IsRope(Material material)
+        {
+            return material && material.name.IndexOf("rope", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool Named(Transform part, ref Dictionary<Transform, string> parts, Transform owned)
@@ -434,6 +566,53 @@ namespace FlyingColors
             {
                 poles.Add(line);
             }
+        }
+
+        private static void AddBareMast(Mast mast)
+        {
+            var way = ToModel(mast.transform);
+            Vector3 place = way.MultiplyPoint3x4(Vector3.zero);
+            Vector3 up = way.MultiplyVector(Vector3.forward).normalized;
+            foreach (var pole in mast.mastCols ?? new CapsuleCollider[0])
+            {
+                if (!pole || !pole.gameObject.activeInHierarchy || !pole.transform.IsChildOf(Model))
+                {
+                    continue;
+                }
+                var at = ToModel(pole.transform);
+                Vector3 half = Vector3.zero;
+                half[pole.direction] = pole.height * 0.5f;
+                Vector3 middle = at.MultiplyPoint3x4(pole.center);
+                half = at.MultiplyVector(half);
+                if (Vector3.ProjectOnPlane(half, up).magnitude > half.magnitude * Mathf.Sin(MostLean * Mathf.Deg2Rad) || Vector3.ProjectOnPlane(middle - place, up).magnitude > MostAside)
+                {
+                    continue;
+                }
+                half = half.y < 0f ? -half : half;
+                Vector3 foot = middle - half;
+                Vector3 head = middle + half;
+                if (poles.Exists(other => (other.Low - foot).magnitude < Same && (other.High - head).magnitude < Same))
+                {
+                    continue;
+                }
+                var line = Add(mast.gameObject, true, Mathf.Min(pole.radius * at.MultiplyVector(Vector3.right).magnitude, MostThick), foot, head);
+                if (line != null)
+                {
+                    poles.Add(line);
+                }
+            }
+        }
+
+        private static void AddRope(GameObject part, Rope rope, bool sure)
+        {
+            var way = rope.Way.ToArray();
+            float length = Course.Length(way);
+            float rise = (way[way.Length - 1].y - way[0].y) / length;
+            if (!sure && rise < Rising)
+            {
+                return;
+            }
+            lines.Add(new RigLine { Part = part, Way = way, Length = length, Radius = rope.Radius, Rank = Slight * (1f - rise + Mathf.Max(0f, 1f - length / LeastRope)) });
         }
 
         private static RigLine Add(GameObject part, bool mast, float radius, params Vector3[] way)
@@ -664,7 +843,7 @@ namespace FlyingColors
             return false;
         }
 
-        private static void Straighten(List<Vector3> way, int from, int to, List<Vector3> into)
+        internal static void Straighten(List<Vector3> way, int from, int to, List<Vector3> into)
         {
             Vector3 line = (way[to] - way[from]).normalized;
             float most = Bend;
@@ -688,6 +867,151 @@ namespace FlyingColors
         }
     }
 
+    internal static class Strands
+    {
+        private const float End = 0.12f;
+        private const float Step = 0.25f;
+        private const float Thickest = 0.2f;
+        private const float Slender = 0.1f;
+
+        internal static List<Rope> Read(Mesh mesh, Material[] materials, Matrix4x4 way)
+        {
+            var points = mesh.vertices;
+            var group = new int[points.Length];
+            var first = new Dictionary<Vector3, int>(points.Length);
+            for (int i = 0; i < points.Length; i++)
+            {
+                int same;
+                if (!first.TryGetValue(points[i], out same))
+                {
+                    first[points[i]] = same = i;
+                }
+                group[i] = same;
+            }
+            bool mixed = System.Array.Exists(materials, Rigging.IsRope);
+            for (int part = 0; part < mesh.subMeshCount; part++)
+            {
+                if (mesh.GetTopology(part) != MeshTopology.Triangles || mixed && (part >= materials.Length || !Rigging.IsRope(materials[part])))
+                {
+                    continue;
+                }
+                var corners = mesh.GetTriangles(part);
+                for (int i = 0; i < corners.Length; i += 3)
+                {
+                    int root = Root(group, corners[i]);
+                    group[Root(group, corners[i + 1])] = root;
+                    group[Root(group, corners[i + 2])] = root;
+                }
+            }
+            var last = new int[points.Length];
+            var before = new int[points.Length];
+            for (int i = 0; i < points.Length; i++)
+            {
+                points[i] = way.MultiplyPoint3x4(points[i]);
+                int root = Root(group, i);
+                before[i] = last[root] - 1;
+                last[root] = i + 1;
+            }
+            var ropes = new List<Rope>();
+            for (int i = 0; i < points.Length; i++)
+            {
+                var rope = last[i] == 0 ? null : Follow(points, before, last[i] - 1);
+                if (rope != null)
+                {
+                    ropes.Add(rope);
+                }
+            }
+            return ropes;
+        }
+
+        private static int Root(int[] group, int at)
+        {
+            while (group[at] != at)
+            {
+                at = group[at] = group[group[at]];
+            }
+            return at;
+        }
+
+        private static int Farthest(Vector3[] points, int[] before, int from, Vector3 place)
+        {
+            int best = from;
+            float most = -1f;
+            for (int i = from; i >= 0; i = before[i])
+            {
+                float far = (points[i] - place).sqrMagnitude;
+                if (far > most)
+                {
+                    most = far;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        private static Rope Follow(Vector3[] points, int[] before, int from)
+        {
+            Vector3 low = points[Farthest(points, before, from, points[from])];
+            Vector3 high = points[Farthest(points, before, from, low)];
+            float length = (high - low).magnitude;
+            if (length < HungFlag.Heights[0])
+            {
+                return null;
+            }
+            if (low.y > high.y)
+            {
+                Vector3 other = low;
+                low = high;
+                high = other;
+            }
+            Vector3 up = (high - low) / length;
+            int steps = Mathf.Max(1, Mathf.RoundToInt((length - 2f * End) / Step));
+            var middles = new Vector3[steps + 2];
+            var counts = new int[steps + 2];
+            var thick = new float[steps + 2];
+            for (int i = from; i >= 0; i = before[i])
+            {
+                int step = StepOf(points[i] - low, up, length, steps);
+                middles[step] += points[i];
+                counts[step]++;
+            }
+            for (int step = 0; step < counts.Length; step++)
+            {
+                middles[step] /= Mathf.Max(1, counts[step]);
+            }
+            for (int i = from; i >= 0; i = before[i])
+            {
+                int step = StepOf(points[i] - low, up, length, steps);
+                thick[step] = Mathf.Max(thick[step], Vector3.ProjectOnPlane(points[i] - middles[step], up).magnitude);
+            }
+            var way = new List<Vector3>();
+            float sum = 0f;
+            for (int step = 0; step < counts.Length; step++)
+            {
+                if (counts[step] > 0)
+                {
+                    way.Add(middles[step]);
+                    sum += thick[step];
+                }
+            }
+            float radius = sum / way.Count;
+            if (radius > Mathf.Min(Thickest, length * Slender))
+            {
+                return null;
+            }
+            var rope = new Rope { Radius = radius };
+            RopeScan.Straighten(way, 0, way.Count - 1, rope.Way);
+            rope.Way.Add(way[way.Count - 1]);
+            return rope;
+        }
+
+        private static int StepOf(Vector3 point, Vector3 up, float length, int steps)
+        {
+            float along = Vector3.Dot(point, up);
+            return along < End ? 0 : along > length - End ? steps + 1 : 1 + Mathf.Min(steps - 1, (int)((along - End) / (length - 2f * End) * steps));
+        }
+    }
+
     internal static class Gunwale
     {
         private const int WalkLayer = 1 << 8;
@@ -698,11 +1022,22 @@ namespace FlyingColors
         private const float Across = 0.85f;
         private const float Beside = 0.2f;
         private const float Long = 1.5f;
+        private const float Inward = 0.3f;
+        private const float Steep = 0.5f;
+
+        private static Vector3 port;
+        private static Matrix4x4 toWalk;
+
+        internal static bool At(RigLine line)
+        {
+            port = Rigging.PortOf(Rigging.Model);
+            return !line.Mast && line.High.y - line.Low.y > line.Length * Steep && Mathf.Abs(Vector3.Dot(line.Low, port)) - Mathf.Abs(Vector3.Dot(line.High, port)) > Inward;
+        }
 
         internal static float Over(RigLine line)
         {
-            var embark = Rigging.Model.GetComponentInChildren<BoatEmbarkCollider>(true);
-            var walk = embark ? embark.walkCollider : null;
+            port = Rigging.PortOf(Rigging.Model);
+            var walk = Rigging.WalkOf(Rigging.Model, out toWalk);
             if (!walk)
             {
                 return 0f;
@@ -756,9 +1091,9 @@ namespace FlyingColors
 
         private static Ray Level(Transform walk, RigLine line, float aside, float along)
         {
-            float port = Mathf.Sign(line.Low.z);
-            Vector3 from = Course.At(line.Way, along) + new Vector3(aside, 0f, port * Outside);
-            return new Ray(walk.TransformPoint(from), walk.TransformDirection(new Vector3(0f, 0f, -port)));
+            Vector3 outward = port * Mathf.Sign(Vector3.Dot(line.Low, port));
+            Vector3 from = Course.At(line.Way, along) + Vector3.Cross(Vector3.up, port) * aside + outward * Outside;
+            return new Ray(walk.TransformPoint(toWalk.MultiplyPoint3x4(from)), walk.TransformDirection(toWalk.MultiplyVector(-outward)));
         }
 
         private static bool IsSide(MeshCollider solid, Transform walk)
@@ -768,7 +1103,8 @@ namespace FlyingColors
                 return false;
             }
             var size = Rigging.InModel(solid.sharedMesh.bounds, walk.worldToLocalMatrix * solid.transform.localToWorldMatrix).size;
-            return size.x >= Long && size.x > size.y;
+            float along = Mathf.Abs(Vector3.Dot(size, toWalk.MultiplyVector(Vector3.Cross(Vector3.up, port))));
+            return along >= Long && along > size.y;
         }
     }
 
@@ -786,6 +1122,7 @@ namespace FlyingColors
         private const float Hurry = 2f;
         private const float Fall = 40f;
         private const float AtTop = 0.05f;
+        private const float SameWay = 15f;
         private const float Settle = 0.05f;
         private const int WalkLayer = 1 << 8;
 
@@ -816,7 +1153,7 @@ namespace FlyingColors
             }
             for (int i = 0; i < All.Count; i++)
             {
-                if (All[i].transform.parent == Rigging.Model && (All[i].Foot - line.Low).sqrMagnitude < 0.01f)
+                if (All[i].transform.parent == Rigging.Model && (All[i].Foot - line.Low).sqrMagnitude < 0.01f && (line.Mast || Vector3.Angle(All[i].transform.localRotation * All[i].way[All[i].way.Length - 1], line.High - line.Low) < SameWay))
                 {
                     return All[i];
                 }
@@ -849,8 +1186,9 @@ namespace FlyingColors
             else if (!hoist)
             {
                 eye = Rigging.Model.InverseTransformPoint(eye);
-                float start = line.Mast ? Start(line, eye) : Gunwale.Over(line);
-                float room = line.Mast ? line.Length : line.Length - start;
+                bool side = Gunwale.At(line);
+                float start = side ? Gunwale.Over(line) : Start(line, eye);
+                float room = side ? line.Length - start : line.Length;
                 while (size > 0 && room < HungFlag.Heights[size])
                 {
                     size--;
@@ -1173,15 +1511,16 @@ namespace FlyingColors
 
         internal static Vector3 Deck(Transform model, Vector3 stand)
         {
-            var embark = model.GetComponentInChildren<BoatEmbarkCollider>(true);
-            var walk = embark ? embark.walkCollider : null;
+            Matrix4x4 way;
+            var walk = Rigging.WalkOf(model, out way);
+            Vector3 port = Rigging.PortOf(model);
             for (float share = 1f; walk && share >= 0f; share -= 0.25f)
             {
                 RaycastHit hit;
-                Vector3 from = new Vector3(stand.x, stand.y, stand.z * share);
-                if (Physics.Raycast(walk.TransformPoint(from), walk.TransformDirection(Vector3.down), out hit, Fall, WalkLayer, QueryTriggerInteraction.Ignore) && hit.transform.IsChildOf(walk))
+                Vector3 from = stand - port * (Vector3.Dot(stand, port) * (1f - share));
+                if (Physics.Raycast(walk.TransformPoint(way.MultiplyPoint3x4(from)), walk.TransformDirection(Vector3.down), out hit, Fall, WalkLayer, QueryTriggerInteraction.Ignore) && hit.transform.IsChildOf(walk))
                 {
-                    return walk.InverseTransformPoint(hit.point);
+                    return way.inverse.MultiplyPoint3x4(walk.InverseTransformPoint(hit.point));
                 }
             }
             return stand + Vector3.down * EyeDrop;
