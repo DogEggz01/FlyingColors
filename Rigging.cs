@@ -14,6 +14,7 @@ namespace FlyingColors
         internal GameObject Part;
         internal Flagstaff Staff;
         internal bool Mast;
+        internal bool Piece;
         internal Vector3[] Way;
         internal float Length;
         internal float Radius;
@@ -71,12 +72,27 @@ namespace FlyingColors
 
         internal static float Off(Vector3[] way, Vector3 place)
         {
+            float at;
+            return Off(way, place, out at);
+        }
+
+        internal static float Off(Vector3[] way, Vector3 place, out float at)
+        {
             float least = float.MaxValue;
+            float before = 0f;
+            at = 0f;
             for (int i = 1; i < way.Length; i++)
             {
                 Vector3 piece = way[i] - way[i - 1];
+                float length = piece.magnitude;
                 float along = Mathf.Clamp01(Vector3.Dot(place - way[i - 1], piece) / piece.sqrMagnitude);
-                least = Mathf.Min(least, (way[i - 1] + piece * along - place).magnitude);
+                float off = (way[i - 1] + piece * along - place).magnitude;
+                if (off < least)
+                {
+                    least = off;
+                    at = before + length * along;
+                }
+                before += length;
             }
             return least;
         }
@@ -116,6 +132,8 @@ namespace FlyingColors
         private const float Same = 0.3f;
         private const float Slight = 0.1f;
         private const float Rising = 0.5f;
+        private const float Pulley = 0.5f;
+        private const float MostTurn = 45f;
         private const string Joiner = "SwanRigMerge";
         private const string Fixed = "deck_";
         private const string Fittings = "~ns";
@@ -285,21 +303,77 @@ namespace FlyingColors
                     AddRope(drawn.gameObject, found, rope);
                 }
             }
-            foreach (var mast in Model.GetComponentsInChildren<Mast>())
-            {
-                if (!mast.onlyStaysails && !mast.GetComponent<MeshFilter>())
-                {
-                    AddBareMast(mast);
-                }
-            }
-            while (Stack())
-            {
-            }
+            AddBareMasts();
             Uncover();
+            Join();
             foreach (var line in lines)
             {
                 line.Reach(Reach + Beside);
             }
+            foreach (var hoist in Hoist.All)
+            {
+                if (hoist.transform.parent == Model)
+                {
+                    hoist.Line = Nearest(hoist);
+                }
+            }
+        }
+
+        internal static Vector4 Masthead(Transform owned)
+        {
+            var refs = owned.GetComponent<BoatRefs>();
+            if (!refs || !refs.boatModel)
+            {
+                return Vector4.zero;
+            }
+            var before = Model;
+            Model = refs.boatModel;
+            stale = true;
+            lines.Clear();
+            poles.Clear();
+            foreach (var drawn in Model.GetComponentsInChildren<MeshRenderer>())
+            {
+                var filter = drawn.GetComponent<MeshFilter>();
+                var mesh = filter && drawn.enabled ? filter.sharedMesh : null;
+                var mast = mesh ? MastOf(drawn, mesh) : null;
+                if (mast)
+                {
+                    AddMast(mast, mesh.bounds, ToModel(drawn.transform));
+                }
+            }
+            AddBareMasts();
+            Vector3 top = Vector3.zero;
+            foreach (var pole in poles)
+            {
+                if (pole.High.y > top.y)
+                {
+                    top = pole.High;
+                }
+            }
+            Vector4 found = Vector4.zero;
+            if (top != Vector3.zero)
+            {
+                found = owned.InverseTransformPoint(Model.TransformPoint(top));
+                found.w = top.y;
+            }
+            Model = before;
+            return found;
+        }
+
+        private static RigLine Nearest(Hoist hoist)
+        {
+            RigLine best = null;
+            float least = Beside;
+            foreach (var line in lines)
+            {
+                float off = line.Reaches(hoist.Foot) ? hoist.Strays(line) : least;
+                if (off < least)
+                {
+                    least = off;
+                    best = line;
+                }
+            }
+            return best;
         }
 
         private static void Uncover()
@@ -424,6 +498,115 @@ namespace FlyingColors
             low.Way = way.ToArray();
             low.Length = Course.Length(low.Way);
             return true;
+        }
+
+        private static void Join()
+        {
+            var pieces = lines.FindAll(line => line.Piece);
+            pieces.Sort((one, other) => other.High.y.CompareTo(one.High.y));
+            var next = new int[pieces.Count];
+            var from = new float[next.Length];
+            for (int i = 0; i < next.Length; i++)
+            {
+                pieces[i].Reach(Pulley);
+                next[i] = Above(pieces, i, out from[i]);
+            }
+            var rope = new int[next.Length];
+            var order = new int[next.Length];
+            var lengths = new float[next.Length];
+            var own = new Vector3[next.Length][];
+            for (int i = 0; i < next.Length; i++)
+            {
+                order[i] = rope[i] = i;
+                own[i] = pieces[i].Way;
+                if (next[i] >= 0)
+                {
+                    rope[i] = rope[next[i]];
+                    Extend(pieces[i], pieces[next[i]], from[i]);
+                }
+                lengths[i] = pieces[i].Length;
+            }
+            Array.Sort(lengths, order);
+            var whole = new List<int>();
+            for (int i = order.Length - 1; i >= 0; i--)
+            {
+                int at = order[i];
+                bool part = false;
+                for (int k = 0; k < whole.Count && !part; k++)
+                {
+                    part = rope[whole[k]] == rope[at] && Along(own[at], pieces[whole[k]].Way);
+                }
+                if (!part)
+                {
+                    whole.Add(at);
+                    pieces[at].Piece = false;
+                }
+            }
+            lines.RemoveAll(line => line.Piece);
+        }
+
+        private static int Above(List<RigLine> pieces, int at, out float from)
+        {
+            var line = pieces[at];
+            Vector3 top = line.High;
+            Vector3 ahead = top + (top - line.Way[line.Way.Length - 2]).normalized * (Pulley * 0.5f);
+            int next = -1;
+            float least = Pulley;
+            from = 0f;
+            for (int i = 0; i < at && pieces[i].High.y >= top.y + LeastMore; i++)
+            {
+                if (!pieces[i].Reaches(ahead))
+                {
+                    continue;
+                }
+                float along;
+                float off = Course.Off(pieces[i].Way, ahead, out along);
+                if (off < least && along < MostGap && Vector3.Angle(top - line.Low, pieces[i].High - top) < MostTurn)
+                {
+                    least = off;
+                    next = i;
+                    from = along;
+                }
+            }
+            return next >= 0 && poles.Exists(pole => Course.Off(pole.Way, top) < MostAside && Course.Off(pole.Way, line.Low) >= MostAside) ? -1 : next;
+        }
+
+        private static void Extend(RigLine line, RigLine above, float from)
+        {
+            var way = new List<Vector3>(line.Way);
+            foreach (var place in Course.Cut(above.Way, from, above.Length))
+            {
+                if ((place - way[way.Count - 1]).magnitude < LeastPiece)
+                {
+                    way[way.Count - 1] = place;
+                }
+                else
+                {
+                    way.Add(place);
+                }
+            }
+            line.Part = above.Part;
+            line.Way = way.ToArray();
+            line.Length = Course.Length(line.Way);
+            line.Radius = Mathf.Max(line.Radius, above.Radius);
+            line.Rank = RankOf(line);
+        }
+
+        private static bool Along(Vector3[] piece, Vector3[] way)
+        {
+            foreach (var place in piece)
+            {
+                if (Course.Off(way, place) >= Beside)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static float RankOf(RigLine line)
+        {
+            return Slight * (1f - (line.High.y - line.Low.y) / line.Length + Mathf.Max(0f, 1f - line.Length / LeastRope));
         }
 
         internal static Material AnyRope()
@@ -568,6 +751,20 @@ namespace FlyingColors
             }
         }
 
+        private static void AddBareMasts()
+        {
+            foreach (var mast in Model.GetComponentsInChildren<Mast>())
+            {
+                if (!mast.onlyStaysails && !mast.GetComponent<MeshFilter>())
+                {
+                    AddBareMast(mast);
+                }
+            }
+            while (Stack())
+            {
+            }
+        }
+
         private static void AddBareMast(Mast mast)
         {
             var way = ToModel(mast.transform);
@@ -606,13 +803,12 @@ namespace FlyingColors
         private static void AddRope(GameObject part, Rope rope, bool sure)
         {
             var way = rope.Way.ToArray();
-            float length = Course.Length(way);
-            float rise = (way[way.Length - 1].y - way[0].y) / length;
-            if (!sure && rise < Rising)
+            var line = new RigLine { Part = part, Piece = rope.Piece, Way = way, Length = Course.Length(way), Radius = rope.Radius };
+            if (sure || line.High.y - line.Low.y >= Rising * line.Length)
             {
-                return;
+                line.Rank = RankOf(line);
+                lines.Add(line);
             }
-            lines.Add(new RigLine { Part = part, Way = way, Length = length, Radius = rope.Radius, Rank = Slight * (1f - rise + Mathf.Max(0f, 1f - length / LeastRope)) });
         }
 
         private static RigLine Add(GameObject part, bool mast, float radius, params Vector3[] way)
@@ -632,6 +828,7 @@ namespace FlyingColors
     {
         internal readonly List<Vector3> Way = new List<Vector3>();
         internal float Radius;
+        internal bool Piece;
     }
 
     internal static class RopeScan
@@ -999,7 +1196,7 @@ namespace FlyingColors
             {
                 return null;
             }
-            var rope = new Rope { Radius = radius };
+            var rope = new Rope { Radius = radius, Piece = true };
             RopeScan.Straighten(way, 0, way.Count - 1, rope.Way);
             rope.Way.Add(way[way.Count - 1]);
             return rope;
@@ -1122,7 +1319,7 @@ namespace FlyingColors
         private const float Hurry = 2f;
         private const float Fall = 40f;
         private const float AtTop = 0.05f;
-        private const float SameWay = 15f;
+        private const float OneRope = 0.1f;
         private const float Settle = 0.05f;
         private const int WalkLayer = 1 << 8;
 
@@ -1130,6 +1327,7 @@ namespace FlyingColors
 
         internal readonly List<HungFlag> Flags = new List<HungFlag>();
         internal GameObject Part;
+        internal RigLine Line;
         internal Vector3 Foot;
         internal Vector3 Stand;
         internal float Run;
@@ -1153,12 +1351,18 @@ namespace FlyingColors
             }
             for (int i = 0; i < All.Count; i++)
             {
-                if (All[i].transform.parent == Rigging.Model && (All[i].Foot - line.Low).sqrMagnitude < 0.01f && (line.Mast || Vector3.Angle(All[i].transform.localRotation * All[i].way[All[i].way.Length - 1], line.High - line.Low) < SameWay))
+                if (All[i].Line == line || All[i].transform.parent == Rigging.Model && All[i].Strays(line) < OneRope)
                 {
                     return All[i];
                 }
             }
             return null;
+        }
+
+        internal float Strays(RigLine line)
+        {
+            Vector3 up = transform.localPosition + transform.localRotation * (Course.At(way, Mathf.Min(Run, ClickHigh)) - Vector3.forward * (line.Radius + Off));
+            return Mathf.Max(Course.Off(line.Way, Foot), Course.Off(line.Way, up));
         }
 
         internal static bool Room(RigLine line, int size)
@@ -1263,7 +1467,9 @@ namespace FlyingColors
             {
                 way[i] = back * (way[i] - foot);
             }
-            return Build(Rigging.Model, line.Part, line.Low, foot + side * (line.Radius + Off), turn, eye, way);
+            var hoist = Build(Rigging.Model, line.Part, line.Low, foot + side * (line.Radius + Off), turn, eye, way);
+            hoist.Line = line;
+            return hoist;
         }
 
         internal static Hoist Raise(Flagstaff staff, Vector3 side)
@@ -1306,11 +1512,11 @@ namespace FlyingColors
 
         private static float Start(RigLine line, Vector3 eye)
         {
-            Vector3 way = (line.Way[1] - line.Low).normalized;
-            float nearest = Mathf.Clamp(Vector3.Dot(eye - line.Low, way), 0f, line.Length);
-            float away = (line.Low + way * nearest - eye).magnitude;
+            float nearest;
+            float away = Course.Off(line.Way, eye, out nearest);
             float lowest = nearest - Mathf.Sqrt(Mathf.Max(0f, ArmReach * ArmReach - away * away));
-            float hip = way.y < 0.01f ? 0f : (eye.y - EyeDrop - line.Low.y) / way.y;
+            float rise = Course.At(line.Way, nearest).y - line.Low.y;
+            float hip = rise <= 0.01f * nearest ? 0f : (eye.y - EyeDrop - line.Low.y) * nearest / rise;
             return Mathf.Min(nearest, Mathf.Max(lowest, hip));
         }
 
@@ -1358,6 +1564,7 @@ namespace FlyingColors
 
         public override void ExtraLateUpdate()
         {
+            Reopen(this);
             if (stickyClickedBy)
             {
                 float keys = stickyClickedBy.movement.GetKeyboardDelta().y;
@@ -1375,6 +1582,15 @@ namespace FlyingColors
             if (pull != 0f)
             {
                 Haul(pull / MostPull * Speed * Plugin.HaulSpeed.Value * (GameInput.GetKey(InputName.Run) ? Hurry : 1f) * Time.deltaTime);
+            }
+        }
+
+        internal static void Reopen(GoPointerButton shut)
+        {
+            if (shut.unclickable)
+            {
+                shut.unclickable = false;
+                shut.gameObject.layer = 0;
             }
         }
 
@@ -1408,16 +1624,19 @@ namespace FlyingColors
             {
                 by = 0f;
             }
-            Run = Staff.Run;
-            way[1] = Vector3.up * Run;
             Side = Staff.RopeSide(Side);
             transform.localPosition = Staff.RopeFoot(Side);
             transform.localRotation = Quaternion.LookRotation(Side, Vector3.back);
-            var filter = GetComponent<MeshFilter>();
-            Destroy(filter.sharedMesh);
-            Destroy(click.sharedMesh);
-            filter.sharedMesh = Tube(way, Thick);
-            click.sharedMesh = Tube(Course.Cut(way, 0f, Mathf.Min(Run, ClickHigh)), ClickThick);
+            if (Run != Staff.Run)
+            {
+                Run = Staff.Run;
+                way[1] = Vector3.up * Run;
+                var filter = GetComponent<MeshFilter>();
+                Destroy(filter.sharedMesh);
+                Destroy(click.sharedMesh);
+                filter.sharedMesh = Tube(way, Thick);
+                click.sharedMesh = Tube(Course.Cut(way, 0f, Mathf.Min(Run, ClickHigh)), ClickThick);
+            }
             for (int i = 0; i < Flags.Count; i++)
             {
                 Flags[i].MoveTo(Mathf.Max(0f, Flags[i].At + by));
@@ -1652,6 +1871,7 @@ namespace FlyingColors
 
         public override void ExtraLateUpdate()
         {
+            Hoist.Reopen(this);
             Turn(cloth.externalAcceleration);
         }
 
@@ -1671,8 +1891,13 @@ namespace FlyingColors
             if (way.sqrMagnitude > 0.01f && Vector3.Angle(way, flies) > 5f)
             {
                 flies = way;
-                transform.localRotation = Quaternion.LookRotation(Vector3.Cross(way, Vector3.up), Vector3.up);
+                transform.localRotation = Along(way);
             }
+        }
+
+        internal static Quaternion Along(Vector3 way)
+        {
+            return Quaternion.LookRotation(Vector3.Cross(way, Vector3.up), Vector3.up);
         }
 
         internal void MoveTo(float at)
@@ -1714,25 +1939,54 @@ namespace FlyingColors
         private void Sew()
         {
             var flag = FlagCatalog.Find(FlagId);
-            var material = FlagCatalog.Cloth(flag);
-            float shape = Mathf.Clamp(material.mainTexture.width / (float)material.mainTexture.height, 0.5f, 2f);
-            Long = High * shape;
             bool rests = Sheet && Sheet.GetComponent<FlagCloth>().Resting;
             if (Sheet)
             {
                 Destroy(Sheet.gameObject);
             }
 
-            var go = new GameObject("flag cloth");
-            Sheet = go.transform;
-            Sheet.SetParent(Seat, false);
-            Sheet.localRotation = transform.localRotation;
+            var skin = Weave("flag cloth", Seat, transform.localRotation, flag, Size, Sew);
+            Sheet = skin.transform;
+            Long = High * ShapeOf(skin.sharedMaterial);
+            cloth = skin.GetComponent<Cloth>();
+            skin.GetComponent<WindClothSimple>().shipRigidbody = Hoist.Ship;
+            if (rests)
+            {
+                skin.GetComponent<FlagCloth>().Rest(false);
+            }
+
+            GetComponent<MeshRenderer>().sharedMaterial = skin.sharedMaterial;
+            if (shown)
+            {
+                shown.meshRenderer = skin;
+            }
+            var box = GetComponent<BoxCollider>();
+            float wide = Mathf.Min(Long, ClickLong);
+            float high = Mathf.Max(High, ClickHigh);
+            box.center = new Vector3(ClickFrom + wide * 0.5f, high * 0.5f, 0f);
+            box.size = new Vector3(wide, high, ClickThick);
+            lookText = flag == null ? "Flag" : flag.Name;
+        }
+
+        private static float ShapeOf(Material material)
+        {
+            return Mathf.Clamp(material.mainTexture.width / (float)material.mainTexture.height, 0.5f, 2f);
+        }
+
+        internal static SkinnedMeshRenderer Weave(string name, Transform parent, Quaternion turn, Flag flag, int size, Action again)
+        {
+            var material = FlagCatalog.Cloth(flag);
+            float shape = ShapeOf(material);
+            float high = Heights[size];
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localRotation = turn;
             var skin = go.AddComponent<SkinnedMeshRenderer>();
-            skin.sharedMesh = Cut(Size, shape);
+            skin.sharedMesh = Cut(size, shape);
             skin.sharedMaterial = material;
-            Pictures.Draws(flag, skin, Sew);
-            skin.localBounds = new Bounds(new Vector3(0f, High * 0.5f, 0f), Vector3.one * Mathf.Max(High, Long) * 2.4f);
-            cloth = go.AddComponent<Cloth>();
+            Pictures.Draws(flag, skin, again);
+            skin.localBounds = new Bounds(new Vector3(0f, high * 0.5f, 0f), Vector3.one * Mathf.Max(high, high * shape) * 2.4f);
+            var cloth = go.AddComponent<Cloth>();
             cloth.damping = 0f;
             cloth.stretchingStiffness = 0.99f;
             cloth.bendingStiffness = 0f;
@@ -1748,26 +2002,9 @@ namespace FlyingColors
                 holds[i] = new ClothSkinningCoefficient { maxDistance = points[i].x < 0.001f ? 0f : float.MaxValue, collisionSphereDistance = float.MaxValue };
             }
             cloth.coefficients = holds;
-            var wind = go.AddComponent<WindClothSimple>();
-            wind.staticMultiplier = 2f;
-            wind.shipRigidbody = Hoist.Ship;
-            var keeper = go.AddComponent<FlagCloth>();
-            if (rests)
-            {
-                keeper.Rest(false);
-            }
-
-            GetComponent<MeshRenderer>().sharedMaterial = material;
-            if (shown)
-            {
-                shown.meshRenderer = skin;
-            }
-            var box = GetComponent<BoxCollider>();
-            float wide = Mathf.Min(Long, ClickLong);
-            float high = Mathf.Max(High, ClickHigh);
-            box.center = new Vector3(ClickFrom + wide * 0.5f, high * 0.5f, 0f);
-            box.size = new Vector3(wide, high, ClickThick);
-            lookText = flag == null ? "Flag" : flag.Name;
+            go.AddComponent<WindClothSimple>().staticMultiplier = 2f;
+            go.AddComponent<FlagCloth>();
+            return skin;
         }
 
         private static Mesh Cut(int size, float shape)
@@ -1861,6 +2098,89 @@ namespace FlyingColors
                 cloth.enabled = true;
                 enabled = false;
             }
+        }
+    }
+
+    public static class FleetFlag
+    {
+        private const string Key = Plugin.Guid + ".fleet";
+        private const float Share = 0.1f;
+        private const int Biggest = 4;
+        private const int Numbers = 100000;
+
+        private static readonly Action again = Change;
+        private static int changes;
+
+        public static Action Changed { get; set; }
+
+        public static int Stamp => changes * Numbers + Flown;
+
+        public static Texture Picture
+        {
+            get
+            {
+                var flag = FlagCatalog.Find(Flown);
+                return flag == null ? null : FlagCatalog.Cloth(flag).mainTexture;
+            }
+        }
+
+        private static int Flown
+        {
+            get
+            {
+                string text;
+                int id;
+                return GameState.modData.TryGetValue(Key, out text) && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out id) ? id : FlagCatalog.None.Id;
+            }
+        }
+
+        public static bool Choose(Action closed)
+        {
+            return FlagPage.Open(closed, Flown);
+        }
+
+        public static bool Close()
+        {
+            return FlagPage.CloseFleet();
+        }
+
+        public static Vector4 Masthead(Transform ship)
+        {
+            return Rigging.Masthead(ship);
+        }
+
+        public static GameObject Hang(Transform ship, Vector4 masthead)
+        {
+            var flag = FlagCatalog.Find(Flown);
+            if (flag == null)
+            {
+                return null;
+            }
+            int size = 0;
+            for (int i = 1; i <= Biggest; i++)
+            {
+                if (Mathf.Abs(HungFlag.Heights[i] - masthead.w * Share) < Mathf.Abs(HungFlag.Heights[size] - masthead.w * Share))
+                {
+                    size = i;
+                }
+            }
+            Vector3 way = ship.InverseTransformDirection(Wind.currentWind);
+            way.y = 0f;
+            var skin = HungFlag.Weave("fleet flag", ship, way.sqrMagnitude > 0.01f ? HungFlag.Along(way) : Quaternion.identity, flag, size, again);
+            skin.transform.localPosition = (Vector3)masthead - Vector3.up * HungFlag.Heights[size];
+            return skin.gameObject;
+        }
+
+        internal static void Pick(int id)
+        {
+            GameState.modData[Key] = id.ToString(CultureInfo.InvariantCulture);
+            Changed?.Invoke();
+        }
+
+        private static void Change()
+        {
+            changes++;
+            Changed?.Invoke();
         }
     }
 

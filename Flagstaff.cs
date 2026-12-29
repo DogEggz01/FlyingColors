@@ -67,6 +67,7 @@ namespace FlyingColors
         private string angle = "";
         private Vector3 met;
         private Vector3 into;
+        private Mesh carved;
 
         internal string HeldWords { get; private set; }
 
@@ -161,6 +162,7 @@ namespace FlyingColors
                 Hands.Watch();
                 Flying.Sunk(this);
             }
+            Destroy(carved);
             base.OnDestroy();
         }
 
@@ -492,7 +494,7 @@ namespace FlyingColors
         private void Fit()
         {
             float length = Tenths * 0.1f;
-            var mesh = StaffShape.Mesh(Region, Tenths, Radius);
+            var mesh = Tenths == StartTenths && Steps == 0 ? Templates[Region].GetComponent<MeshFilter>().sharedMesh : carved = StaffShape.Mesh(carved, Region, Tenths, Radius);
             GetComponent<MeshFilter>().sharedMesh = mesh;
             body.GetComponent<MeshFilter>().sharedMesh = mesh;
             body.GetComponent<MeshRenderer>().sharedMaterials = StaffShape.Materials(Region, lit);
@@ -536,7 +538,7 @@ namespace FlyingColors
         {
             int number = RegionItems.Number(Index, region);
             string title = FlagCatalog.Folders[region] + " flagstaff";
-            var mesh = StaffShape.Mesh(region, StartTenths, Thin);
+            var mesh = StaffShape.Mesh(null, region, StartTenths, Thin);
             var materials = StaffShape.Materials(region, false);
 
             var root = RegionItems.New(number, title);
@@ -648,7 +650,7 @@ namespace FlyingColors
             null,
             new[] { new Vector2(1f, 0f), new Vector2(1.35f, 0.1f), new Vector2(1.35f, 0.55f), new Vector2(0.7f, 0.8f), new Vector2(1.45f, 1.5f), new Vector2(1.75f, 2.4f), new Vector2(1.35f, 3.3f), new Vector2(0f, 3.9f) }
         };
-        private static readonly Dictionary<int, Mesh> meshes = new Dictionary<int, Mesh>();
+        private static readonly Carving carving = new Carving();
         private static readonly Material[][] looks = new Material[3][];
         private const int Frame = 2;
         private const float FrameGlow = 0.25f;
@@ -743,28 +745,17 @@ namespace FlyingColors
             return end[end.Length - 1].y;
         }
 
-        internal static Mesh Mesh(int region, int tenths, float radius)
+        internal static Mesh Mesh(Mesh mesh, int region, int tenths, float radius)
         {
-            int key = (Mathf.RoundToInt(radius * 1000f) * 100 + tenths) * 10 + region;
-            Mesh mesh;
-            if (meshes.TryGetValue(key, out mesh) && mesh)
-            {
-                return mesh;
-            }
             float length = tenths * 0.1f;
-            var staff = new Vector2[Mathf.CeilToInt(length / Carving.Piece - 0.01f) + 1];
-            for (int i = 0; i < staff.Length; i++)
-            {
-                staff[i] = new Vector2(1f, Mathf.Min(length, i * Carving.Piece) / radius);
-            }
-            var carving = new Carving(boards[region]);
-            carving.Turn(0, 0f, radius, staff);
+            carving.Begin(boards[region]);
+            carving.Shaft(length, radius);
             carving.Foot(radius);
-            End(carving, region, length, radius);
-            return meshes[key] = carving.Done("flagstaff");
+            End(region, length, radius);
+            return carving.Done(mesh ? mesh : new Mesh { name = "flagstaff" });
         }
 
-        private static void End(Carving carving, int region, float length, float radius)
+        private static void End(int region, float length, float radius)
         {
             if (region != FlagCatalog.Emerald)
             {
@@ -795,15 +786,24 @@ namespace FlyingColors
 
         private static readonly Quaternion Outward = Quaternion.Euler(-90f, 0f, 0f);
 
-        private readonly Board board;
         private readonly List<Vector3> points = new List<Vector3>();
+        private readonly List<Vector3> normals = new List<Vector3>();
         private readonly List<Vector2> spots = new List<Vector2>();
-        private int upright = int.MaxValue;
         private readonly List<int>[] corners = { new List<int>(), new List<int>(), new List<int>() };
+        private Board board;
+        private int upright;
 
-        internal Carving(Board board)
+        internal Carving Begin(Board wood)
         {
-            this.board = board;
+            board = wood;
+            upright = int.MaxValue;
+            points.Clear();
+            spots.Clear();
+            for (int part = 0; part < corners.Length; part++)
+            {
+                corners[part].Clear();
+            }
+            return this;
         }
 
         internal void Upright()
@@ -811,18 +811,46 @@ namespace FlyingColors
             upright = points.Count;
         }
 
+        internal void Shaft(float length, float radius)
+        {
+            int first = points.Count;
+            int pieces = Mathf.CeilToInt(length / Piece - 0.01f);
+            for (int i = 0; i <= pieces; i++)
+            {
+                Ring(Mathf.Min(length, i * Piece), radius);
+            }
+            Join(0, first);
+        }
+
         internal void Turn(int part, float foot, float size, params Vector2[] shape)
         {
-            var rings = new Vector3[shape.Length][];
+            int first = points.Count;
             for (int i = 0; i < shape.Length; i++)
             {
-                rings[i] = new Vector3[Sides];
+                Ring(foot + shape[i].y * size, shape[i].x * size);
+            }
+            Join(part, first);
+        }
+
+        private void Ring(float height, float radius)
+        {
+            for (int side = 0; side < Sides; side++)
+            {
+                Add(Quaternion.Euler(0f, 360f / Sides * side, 0f) * new Vector3(0f, height, radius), side / (float)Sides);
+            }
+        }
+
+        private void Join(int part, int first)
+        {
+            for (int ring = first + Sides; ring < points.Count; ring += Sides)
+            {
                 for (int side = 0; side < Sides; side++)
                 {
-                    rings[i][side] = Quaternion.Euler(0f, 360f / Sides * side, 0f) * new Vector3(0f, foot + shape[i].y * size, shape[i].x * size);
+                    int next = (side + 1) % Sides;
+                    Corner(part, ring - Sides + side, ring - Sides + next, ring + side);
+                    Corner(part, ring - Sides + next, ring + next, ring + side);
                 }
             }
-            Loft(part, false, rings);
         }
 
         internal void Blade(int part, float foot, float size, float thick, Vector2[] right, Vector2[] left)
@@ -838,36 +866,15 @@ namespace FlyingColors
                     rings[i][j] = rings[i][j] * size + Vector3.up * foot;
                 }
             }
-            Loft(part, true, rings);
-        }
-
-        private void Loft(int part, bool hard, Vector3[][] rings)
-        {
-            int round = rings[0].Length;
-            int first = points.Count;
-            for (int i = 0; !hard && i < rings.Length; i++)
-            {
-                for (int side = 0; side < round; side++)
-                {
-                    Add(rings[i][side], side / (float)round);
-                }
-            }
             for (int i = 1; i < rings.Length; i++)
             {
-                for (int side = 0; side < round; side++)
+                for (int side = 0; side < 4; side++)
                 {
-                    int next = (side + 1) % round;
-                    int a = first + (i - 1) * round + side;
-                    int b = first + (i - 1) * round + next;
-                    int c = a + round;
-                    int d = b + round;
-                    if (hard)
-                    {
-                        a = Add(rings[i - 1][side], side / (float)round);
-                        b = Add(rings[i - 1][next], (side + 1) / (float)round);
-                        c = Add(rings[i][side], side / (float)round);
-                        d = Add(rings[i][next], (side + 1) / (float)round);
-                    }
+                    int next = (side + 1) % 4;
+                    int a = Add(rings[i - 1][side], side / 4f);
+                    int b = Add(rings[i - 1][next], (side + 1) / 4f);
+                    int c = Add(rings[i][side], side / 4f);
+                    int d = Add(rings[i][next], (side + 1) / 4f);
                     Corner(part, a, b, c);
                     Corner(part, b, d, c);
                 }
@@ -900,10 +907,7 @@ namespace FlyingColors
         internal void Foot(float radius)
         {
             int first = points.Count;
-            for (int side = 0; side < Sides; side++)
-            {
-                Add(Quaternion.Euler(0f, 360f / Sides * side, 0f) * new Vector3(0f, 0f, radius), side / (float)Sides);
-            }
+            Ring(0f, radius);
             for (int side = 2; side < Sides; side++)
             {
                 Corner(0, first, first + side, first + side - 1);
@@ -927,9 +931,9 @@ namespace FlyingColors
             }
         }
 
-        internal Mesh Done(string name)
+        internal Mesh Done(Mesh mesh)
         {
-            var mesh = new Mesh { name = name };
+            mesh.Clear();
             mesh.SetVertices(points);
             mesh.SetUVs(0, spots);
             mesh.subMeshCount = corners[2].Count > 0 ? 3 : corners[1].Count > 0 ? 2 : 1;
@@ -940,12 +944,12 @@ namespace FlyingColors
             mesh.RecalculateNormals();
             if (upright < points.Count)
             {
-                var normals = mesh.normals;
+                mesh.GetNormals(normals);
                 for (int i = upright; i < points.Count; i++)
                 {
                     normals[i] = new Vector3(points[i].x, points[i].y, 0f).normalized;
                 }
-                mesh.normals = normals;
+                mesh.SetNormals(normals);
             }
             mesh.RecalculateTangents();
             mesh.RecalculateBounds();

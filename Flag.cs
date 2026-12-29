@@ -39,6 +39,8 @@ namespace FlyingColors
 
         internal static readonly string[] Folders = { "Al'Ankh", "Emerald", "Aestrin" };
 
+        internal static readonly Flag None = new Flag(0, AlAnkh, "No flag", "");
+
         internal static readonly Flag[] All =
         {
             new Flag(1, AlAnkh, "Ottoman navy", "ottoman-navy"),
@@ -1472,6 +1474,8 @@ namespace FlyingColors
         private const float Share = 0.535f;
         private const int UiLayer = 5;
         private const float AtNight = 0.55f;
+        private const float NoneShape = 1.5f;
+        private const float NoneAlpha = 0.25f;
         private const int PaperQueue = 2440;
         private const int PictureQueue = 2450;
         private const int WordsQueue = 2460;
@@ -1489,12 +1493,12 @@ namespace FlyingColors
 
         private FlagPack pack;
         private HungFlag flag;
+        private Action done;
         private Flag picked;
         private Action refill;
         private MouseButtonPointer cursor;
         private GoPointer hand;
         private GoPointer noHand;
-        private int region;
         private List<Flag> flags;
         private List<Flag> own;
         private int page;
@@ -1506,25 +1510,52 @@ namespace FlyingColors
 
         internal static void Open(FlagPack pack)
         {
-            Open(pack, null, pack.Region, pack.FlagId);
+            Open(pack, null, null, Of(pack.Region), pack.FlagId);
         }
 
         internal static void Open(HungFlag flag)
         {
-            Open(null, flag, flag.Region, flag.FlagId);
+            Open(null, flag, null, Of(flag.Region), flag.FlagId);
         }
 
-        private static void Open(FlagPack pack, HungFlag flag, int region, int current)
+        internal static bool Open(Action done, int current)
+        {
+            var every = new List<Flag> { FlagCatalog.None };
+            for (int region = 0; region < FlagCatalog.Folders.Length; region++)
+            {
+                every.AddRange(Of(region));
+                every.AddRange(new Flag[(Places - every.Count % Places) % Places]);
+            }
+            return Open(null, null, done, every, current);
+        }
+
+        private static bool Open(FlagPack pack, HungFlag flag, Action done, List<Flag> flags, int current)
         {
             if (Busy)
             {
-                return;
+                return false;
             }
             if (!instance)
             {
                 instance = Build();
             }
-            instance.Show(pack, flag, region, current);
+            instance.Show(pack, flag, done, flags, current);
+            return true;
+        }
+
+        internal static bool CloseFleet()
+        {
+            if (!Shown || instance.done == null)
+            {
+                return false;
+            }
+            instance.Close();
+            return true;
+        }
+
+        private static List<Flag> Of(int region)
+        {
+            return FlagCatalog.All.Where(f => f.Region == region).ToList();
         }
 
         internal static void Press(int does)
@@ -1550,12 +1581,12 @@ namespace FlyingColors
             return at < list.Count ? list[at] : null;
         }
 
-        private void Show(FlagPack forPack, HungFlag forFlag, int forRegion, int current)
+        private void Show(FlagPack forPack, HungFlag forFlag, Action whenDone, List<Flag> list, int current)
         {
             pack = forPack;
             flag = forFlag;
-            region = forRegion;
-            flags = FlagCatalog.All.Where(f => f.Region == region).ToList();
+            done = whenDone;
+            flags = list;
             own = Pictures.List();
             light = Mathf.Lerp(1f, AtNight, Sun.sun.GetNightLerp());
             paper.SetColor("_Emission", new Color(0.9f * light, 0.9f * light, 0.925f * light));
@@ -1564,7 +1595,7 @@ namespace FlyingColors
             lastFrame = Time.frameCount;
             gameObject.SetActive(true);
             int at = own.FindIndex(f => f.Id == current);
-            Turn(at >= 0 ? OwnPage + at / Places : Mathf.Max(0, flags.FindIndex(f => f.Id == current)) / Places);
+            Turn(at >= 0 ? OwnPage + at / Places : Mathf.Max(0, flags.FindIndex(f => f != null && f.Id == current)) / Places);
             UISoundPlayer.instance.PlayUISound(UISounds.crateOpen, 1f, 1f);
         }
 
@@ -1583,7 +1614,7 @@ namespace FlyingColors
             {
                 cursor.linkedPointer = hand;
             }
-            if (!GameState.wasInSettingsMenu)
+            if (done == null && !GameState.wasInSettingsMenu)
             {
                 MouseLook.ToggleMouseLookAndCursor(true);
             }
@@ -1594,6 +1625,7 @@ namespace FlyingColors
             lastFrame = Time.frameCount;
             gameObject.SetActive(false);
             UISoundPlayer.instance.PlayUISound(UISounds.crateClose, 1f, 1f);
+            done?.Invoke();
         }
 
         private void Pick()
@@ -1607,6 +1639,10 @@ namespace FlyingColors
             {
                 flag.Change(id);
             }
+            else
+            {
+                FleetFlag.Pick(id);
+            }
             Close();
         }
 
@@ -1614,7 +1650,7 @@ namespace FlyingColors
         {
             page = Mathf.Clamp(to, 0, Pages - 1);
             bool mine = page >= OwnPage;
-            Write(heading, mine ? "Custom flags" : FlagCatalog.Folders[region] + " flags", HeadingHigh, 0.8f);
+            Write(heading, mine ? "Custom flags" : FlagCatalog.Folders[flags[page * Places].Region] + " flags", HeadingHigh, 0.8f);
             Write(number, page + 1 + " / " + Pages, NumberHigh, 0.2f);
             help.gameObject.SetActive(mine && own.Count == 0);
             for (int i = 0; i < Places; i++)
@@ -1641,16 +1677,17 @@ namespace FlyingColors
                     next = Places;
                     return;
                 }
-                read = !FlagCatalog.IsRead(shown);
-                var picture = FlagCatalog.Cloth(shown).mainTexture;
-                float shape = picture.width / (float)picture.height;
+                bool none = shown == FlagCatalog.None;
+                read = !none && !FlagCatalog.IsRead(shown);
+                var picture = none ? Texture2D.whiteTexture : FlagCatalog.Cloth(shown).mainTexture;
+                float shape = none ? NoneShape : picture.width / (float)picture.height;
                 float high = Mathf.Min(PictureHigh, PictureWide / shape);
                 var tile = tiles[next];
                 tile.transform.localScale = new Vector3(high * shape, high, 1f);
                 tile.GetComponent<BoxCollider>().size = new Vector3(PictureWide / (high * shape), PictureHigh / high, 0.01f);
                 var paint = tile.GetComponent<MeshRenderer>().sharedMaterial;
                 paint.mainTexture = picture;
-                paint.color = new Color(1.1f * light, 1.1f * light, 1.1f * light, 1f);
+                paint.color = new Color(1.1f * light, 1.1f * light, 1.1f * light, none ? NoneAlpha : 1f);
                 tile.gameObject.SetActive(true);
                 Pictures.Draws(shown, tile.GetComponent<MeshRenderer>(), refill ?? (refill = Refill));
             }
@@ -1667,7 +1704,7 @@ namespace FlyingColors
         private void LateUpdate()
         {
             bool shut = GameInput.GetKeyDown(InputName.Activate) || GameInput.GetKeyDown(InputName.Inventory);
-            if (!pack && !flag || !GameState.inCursorMenu || GameState.wasInSettingsMenu || shut && lastFrame != Time.frameCount)
+            if (!pack && !flag && done == null || !GameState.inCursorMenu || GameState.wasInSettingsMenu || shut && lastFrame != Time.frameCount)
             {
                 Close();
                 return;
